@@ -1,0 +1,29 @@
+.env
+
+.venv/
+
+photos/*
+!/photos/.gitkeep
+
+.DS_Store
+
+__pycache__
+**/*.pyc
+
+# Build artifacts
+drive-worker-*.zip
+photo-processor-*.zip
+drive-worker.zip
+photo-processor.zip
+
+# Functions build outputs
+functions/vendor/
+functions/.venv/
+functions/requirements.txt
+
+# Terraform generated files
+terraform/.terraform/
+terraform/*.tfstate*
+terraform/crash.log
+terraform/build.auto.tfvars
+terraform/terraform.tfvars
