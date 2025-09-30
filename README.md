@@ -88,9 +88,43 @@ cd terraform && terraform init && terraform apply
 
 ## Usage
 
-- Trigger Drive worker: `gcloud scheduler jobs run drive-worker-schedule --location <REGION>`
-- Check ingest: `gsutil ls gs://<INGEST_BUCKET>/zip/<zip_basename>/`
-- Check archive: `gsutil ls gs://<ARCHIVE_BUCKET>/$(date +%Y)/$(date +%m)/`
+What it does
+- Automatically archives Google Photos exports (ZIPs in Drive) and direct images to GCS.
+- Organizes files under `/<YYYY>/<MM>/` and converts HEIC/HEIF to JPEG.
+- Prevents duplicate uploads using a hash index; indexes recent, manual uploads before each run.
+- Optional cleanup: delete Drive ZIPs (requires Editor) and ingest sources; lifecycle removes old ZIP extracts.
+
+Typical run (scheduled)
+1. Cloud Scheduler invokes the Drive Worker at your cadence.
+2. Drive Worker scans the shared Drive folder, extracts `takeout-*.zip` and copies supported images to `gs://<INGEST_BUCKET>/zip/<zip_basename>/<entry>`.
+3. Each new object finalizes and triggers the Photo Processor.
+4. Photo Processor archives images to `gs://<ARCHIVE_BUCKET>/<YYYY>/<MM>/`, sets metadata (`photo_date`, `file_hash`, `camera_model`), and (optionally) deletes the ingest source.
+
+Manual trigger
+```
+gcloud scheduler jobs run drive-worker-schedule --location <REGION>
+```
+
+Outputs
+- Archive path: `gs://<ARCHIVE_BUCKET>/<YYYY>/<MM>/<filename>`
+- Renaming (when enabled): `YYYYMMDD_HHMMSS_XXXX.ext` using EXIF date; otherwise the original filename is kept.
+- Metadata on archived objects: `upload_date`, `photo_date`, `file_hash`, `original_name`, `camera_model`.
+
+Behavior details
+- Duplicates: The processor skips files whose SHA256 is already indexed. The worker refreshes the index for recently updated archive objects so manual uploads are covered.
+- HEIC/HEIF: Converted to high‑quality JPEG; EXIF/ICC preserved where available.
+- Ingest cleanup: Enable `DELETE_INGEST_SOURCE=true` to remove sources after archival.
+- Drive ZIP cleanup: Enable `DELETE_DRIVE_ZIPS=true` (and grant Editor to the service account) to delete processed ZIPs.
+- Lifecycle: `ingest_zip_retention_days` deletes old `zip/` entries automatically.
+
+Monitoring
+```
+# Drive Worker logs
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="drive-worker"' --limit=50
+
+# Photo Processor logs
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="photo-processor"' --limit=50
+```
 
 ## Configuration (key toggles)
 
