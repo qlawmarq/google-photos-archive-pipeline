@@ -10,11 +10,25 @@ This project automates archiving images from Google Photos into Google Cloud Sto
 
 ## Architecture
 
-```
-Drive (shared folder) → Drive Worker (HTTP) → gs://<INGEST_BUCKET>/zip/<zip>/<entry>
-                                             ↓ finalize
-                                   Photo Processor (event) → gs://<ARCHIVE_BUCKET>/<YYYY>/<MM>/
-                         Pre‑sync index refresh (archive)  ─► indexes/hash/<sha256>
+```mermaid
+flowchart TD
+  GP[Google Photos]
+  T[Google Takeout Export - ZIPs]
+  GD[Google Drive Shared Folder]
+  DW[Drive Worker - Cloud Functions + Scheduler]
+  IB[(GCS Ingest Bucket)]
+  PP[Photo Processor - GCS finalize event]
+  AB[(GCS Archive Bucket)]
+  IDX[Index Refresh- Pre‑sync]
+  DUP[Hash Index - indexes/hash/<sha256>]
+  LC[Lifecycle Rules -zip/ cleanup]
+
+  GP --> T --> GD
+  GD --> DW --> IB
+  IB -->|finalize| PP --> AB
+  AB --> DUP
+  DW -. optional .-> IDX
+  IB -. optional .-> LC
 ```
 
 ## Requirements
@@ -80,9 +94,64 @@ cd terraform && terraform init && terraform apply
 
 ## Configuration (key toggles)
 
-- Drive worker: `REFRESH_INDEX_BEFORE_SYNC`, `INDEX_REFRESH_SINCE_DAYS`, `INDEX_REFRESH_MAX_OBJECTS`, `MAX_ZIP_FILES`, `DELETE_DRIVE_ZIPS`.
-- Photo processor: `ENABLE_RENAME`, `ENABLE_HASH_INDEX`, `DELETE_INGEST_SOURCE`, `LOG_LEVEL`.
-- Ingest lifecycle: `ingest_zip_retention_days` to auto‑delete `zip/` objects after N days.
+- `REFRESH_INDEX_BEFORE_SYNC` (Drive worker)
+
+  - Purpose: Refresh archive hash index before copying/extracting to ensure duplicates are detected for manual/pre‑existing files.
+  - Default: `true`
+  - Set in: `terraform/functions.tf` under `google_cloudfunctions2_function.drive_worker.service_config.environment_variables`.
+
+- `INDEX_REFRESH_SINCE_DAYS` (Drive worker)
+
+  - Purpose: Limit index refresh to objects updated within the last N days.
+  - Default: `30`
+  - Set in: same env block as above (`environment_variables`).
+
+- `INDEX_REFRESH_MAX_OBJECTS` (Drive worker)
+
+  - Purpose: Cap the number of archive objects processed per refresh to avoid long runs.
+  - Default: `500`
+  - Set in: same env block.
+
+- `MAX_ZIP_FILES` (Drive worker)
+
+  - Purpose: Throttle ZIP extraction; process at most N image entries per run (0 = no limit).
+  - Default: `0`
+  - Set in: same env block.
+
+- `DELETE_DRIVE_ZIPS` (Drive worker)
+
+  - Purpose: Delete ZIPs from Drive after successful extraction (requires Editor permission on the Drive folder for the service account).
+  - Default: `false`
+  - Set in: same env block.
+
+- `ENABLE_RENAME` (Photo processor)
+
+  - Purpose: Rename archived files to `YYYYMMDD_HHMMSS_XXXX.ext` based on EXIF date.
+  - Default: `true`
+  - Set in: `terraform/functions.tf` under `google_cloudfunctions2_function.photo_processor.service_config.environment_variables`.
+
+- `ENABLE_HASH_INDEX` (Photo processor)
+
+  - Purpose: Create and use `indexes/hash/<sha256>` markers for O(1) duplicate detection.
+  - Default: `true`
+  - Set in: same env block.
+
+- `DELETE_INGEST_SOURCE` (Photo processor)
+
+  - Purpose: Delete source objects in the ingest bucket after successful archival to keep it clean and prevent reprocessing.
+  - Default: `false`
+  - Set in: same env block.
+
+- `LOG_LEVEL` (both)
+
+  - Purpose: Control verbosity (`INFO`, `DEBUG`, etc.).
+  - Default: `INFO`
+  - Set in: respective env blocks.
+
+- `ingest_zip_retention_days` (Terraform variable)
+  - Purpose: Lifecycle policy to auto‑delete `zip/` prefix objects in the ingest bucket after N days.
+  - Default: `30`
+  - Set in: `terraform/terraform.tfvars` (or `TF_VAR_ingest_zip_retention_days`).
 
 ## Notes
 
