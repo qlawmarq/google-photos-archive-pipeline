@@ -28,3 +28,8 @@ resource "google_project_service" "drive" {
   service = "drive.googleapis.com"
 }
 
+resource "google_project_service" "monitoring" {
+  project = var.project_id
+  service = "monitoring.googleapis.com"
+}
+
