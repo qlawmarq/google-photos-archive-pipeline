@@ -64,3 +64,8 @@ variable "ingest_zip_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "notification_email" {
+  description = "Email address for Cloud Monitoring notifications"
+  type        = string
+}

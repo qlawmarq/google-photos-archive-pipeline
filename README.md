@@ -62,6 +62,7 @@ source_bucket_name     = "<SOURCE_BUCKET>"      # for function zips
 drive_folder_id        = "<FOLDER_ID>"
 schedule_cron          = "0 2 1 * *"            # monthly (JST example)
 ingest_zip_retention_days = 30                   # lifecycle cleanup
+notification_email     = "your-email@example.com"  # for alerts
 ```
 
 2. Build & upload sources
@@ -117,7 +118,7 @@ Behavior details
 - Drive ZIP cleanup: Enable `DELETE_DRIVE_ZIPS=true` (and grant Editor to the service account) to delete processed ZIPs.
 - Lifecycle: `ingest_zip_retention_days` deletes old `zip/` entries automatically.
 
-Monitoring
+Monitoring and Notifications
 ```
 # Drive Worker logs
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="drive-worker"' --limit=50
@@ -125,6 +126,13 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 # Photo Processor logs
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="photo-processor"' --limit=50
 ```
+
+Email notifications are automatically sent to the configured `notification_email` address for:
+- Drive Worker successful completion (once per execution)
+- Drive Worker errors
+- Photo Processor errors
+
+Note: Initial notifications may arrive in spam/junk folder. Add `ErrorReportingNotifications-noreply@google.com` to your contacts to ensure delivery.
 
 ## Configuration (key toggles)
 
@@ -186,6 +194,39 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
   - Purpose: Lifecycle policy to auto‑delete `zip/` prefix objects in the ingest bucket after N days.
   - Default: `30`
   - Set in: `terraform/terraform.tfvars` (or `TF_VAR_ingest_zip_retention_days`).
+
+## Troubleshooting
+
+### Error 409: Bucket already exists
+
+If you encounter this error during `terraform apply`:
+
+```
+Error: googleapi: Error 409: Your previous request to create the named bucket succeeded and you already own it., conflict
+
+  with google_storage_bucket.source[0],
+  on storage.tf line 25
+```
+
+**Cause**: The source bucket exists but is not in the Terraform state file.
+
+**Solution 1 (Recommended)**: Import the existing bucket into Terraform
+
+```bash
+cd terraform
+terraform import 'google_storage_bucket.source[0]' <SOURCE_BUCKET_NAME>
+terraform plan  # Verify no changes needed
+terraform apply
+```
+
+**Solution 2**: Use the existing bucket without Terraform management
+
+Add to `terraform/terraform.tfvars`:
+```hcl
+create_source_bucket = false
+```
+
+Then run `terraform apply`.
 
 ## Notes
 
